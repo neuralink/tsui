@@ -129,10 +129,12 @@ func GetState(ctx context.Context) (State, error) {
 			state.ExitNodes = append(state.ExitNodes, peer)
 		}
 
-		if peer.UserID == status.Self.UserID {
-			state.MyNodes = append(state.MyNodes, peer)
-		} else if peer.IsTagged() {
+		// Check tags first: tagged nodes all share one "tagged-devices" UserID, which
+		// is also our own UserID when this node is tagged.
+		if peer.IsTagged() {
 			state.TaggedNodes = append(state.TaggedNodes, peer)
+		} else if peer.UserID == status.Self.UserID {
+			state.MyNodes = append(state.MyNodes, peer)
 		} else {
 			var accountName string
 			if user, ok := status.User[peer.UserID]; ok {
