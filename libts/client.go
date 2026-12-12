@@ -10,7 +10,7 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-var ts tailscale.LocalClient
+var ts = &tailscale.LocalClient{}
 
 // Return the Tailscale daemon status. Returns an error if the daemon is not running.
 func Status(ctx context.Context) (*ipnstate.Status, error) {
@@ -118,4 +118,22 @@ func SetExitNode(ctx context.Context, peer *ipnstate.PeerStatus) error {
 	}
 
 	return nil
+}
+
+// Start or stop advertising this node as an exit node. Other advertised routes,
+// such as subnet routes, are kept.
+func SetAdvertiseExitNode(ctx context.Context, advertise bool) error {
+	// AdvertiseRoutes replaces the whole list, so start from the current routes.
+	current, err := ts.GetPrefs(ctx)
+	if err != nil {
+		return err
+	}
+
+	prefs := ipn.Prefs{AdvertiseRoutes: current.AdvertiseRoutes}
+	prefs.SetAdvertiseExitNode(advertise)
+
+	return EditPrefs(ctx, &ipn.MaskedPrefs{
+		Prefs:              prefs,
+		AdvertiseRoutesSet: true,
+	})
 }

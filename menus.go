@@ -425,12 +425,11 @@ func (m *model) updateMenus() {
 					[]string{"Exit Node", "No"},
 					exitNode,
 					func(newLabel string) tea.Msg {
-						var prefs ipn.Prefs
-						prefs.SetAdvertiseExitNode(newLabel == "Exit Node")
-						return editPrefs(&ipn.MaskedPrefs{
-							Prefs:              prefs,
-							AdvertiseRoutesSet: true,
-						})
+						err := libts.SetAdvertiseExitNode(ctx, newLabel == "Exit Node")
+						if err != nil {
+							return errorMsg(err)
+						}
+						return updateState()
 					},
 				),
 
