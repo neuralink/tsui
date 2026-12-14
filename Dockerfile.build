@@ -7,3 +7,7 @@ RUN echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf
 # Required to work around "unable to load seccomp BPF program: Invalid argument" error
 # when building for x86_64 Linux.
 RUN echo "filter-syscalls = false" >> /etc/nix/nix.conf
+
+# Allow Nix to read the bind-mounted /opt/tsui repository when the host checkout
+# is owned by a non-root user on Linux.
+RUN git config --global --add safe.directory /opt/tsui
