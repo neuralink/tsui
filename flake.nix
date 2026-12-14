@@ -33,13 +33,12 @@
           pname = "tsui";
 
           linuxInterpreters = {
-            x86_64 = "/lib64/ld-linux-x86-64.so.2"; 
+            x86_64 = "/lib64/ld-linux-x86-64.so.2";
             aarch64 = "/lib/ld-linux-aarch64.so.1";
           };
           linuxInterpreter = linuxInterpreters.${pkgs.stdenv.hostPlatform.parsed.cpu.name};
-        in
-        {
-          tsui = pkgs.buildGoModule {
+
+          mkTsui = { portable ? false }: pkgs.buildGoModule {
             inherit pname;
             inherit version;
             src = ./.;
@@ -66,18 +65,37 @@
 
             buildInputs = dependenciesFor pkgs;
 
-            nativeBuildInputs = pkgs.lib.optionals pkgs.stdenv.isLinux [
+            nativeCheckInputs = [
+              pkgs.file
+            ];
+
+            nativeBuildInputs = pkgs.lib.optionals (pkgs.stdenv.isLinux && !portable) [
               pkgs.makeWrapper
             ];
 
-            postFixup = if pkgs.stdenv.isLinux then ''
-              # Un-Nix the build so it can dlopen() X11 outside of Nix environments.
-              patchelf --remove-rpath --set-interpreter ${linuxInterpreter} $out/bin/${pname}
+            postFixup = if pkgs.stdenv.isLinux then
+              if portable then ''
+                # Un-Nix the standalone release binary so it runs on standard Linux
+                # distributions without Nix installed and can dlopen() system libX11.
+                patchelf --remove-rpath --set-interpreter ${linuxInterpreter} $out/bin/${pname}
+              '' else ''
+                # Keep libX11 in RPATH so runtime dlopen("libX11.so.6") works in Nix,
+                # and include wl-copy on PATH for Wayland sessions.
+                patchelf --add-rpath ${pkgs.lib.makeLibraryPath [ pkgs.xorg.libX11 ]} $out/bin/${pname}
 
-              wrapProgram $out/bin/${pname} \
-                --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.wl-clipboard ]}
-            '' else null;
+                wrapProgram $out/bin/${pname} \
+                  --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.wl-clipboard ]}
+              ''
+            else null;
           };
+
+          tsui = mkTsui { portable = false; };
+          tsuiPortable = if pkgs.stdenv.isLinux then mkTsui { portable = true; } else tsui;
+        in
+        {
+          inherit tsui;
+          default = tsui;
+          tsui-portable = tsuiPortable;
         });
 
       # Add dependencies that are only needed for development
