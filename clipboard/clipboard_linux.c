@@ -124,8 +124,9 @@ void writeString(unsigned char *buf, size_t n, uintptr_t statusHandle)
 
         switch (event.type)
         {
-        // We lost ownership of the clipboard, which means we can exit this process.
+        // The new owner serves future requests. Release our window and X connection.
         case SelectionClear:
+            pXCloseDisplay(display);
             return;
 
         // Someone wants to paste our data.
