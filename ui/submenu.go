@@ -427,7 +427,7 @@ type ComputedSubmenuItem struct {
 
 // Render the submenu to a fixed-height string with scrolling.
 func (submenu *Submenu) Render(isSubmenuOpen bool, height int, width int) string {
-	if width <= 0 {
+	if width <= 0 || len(submenu.items) == 0 {
 		return ""
 	}
 
@@ -438,74 +438,59 @@ func (submenu *Submenu) Render(isSubmenuOpen bool, height int, width int) string
 		itemWidth = max(minSubmenuItemWidth, width-childWidth)
 	}
 
-	// Render all of the computedItems to strings so we can work with their computed heights.
-	computedItems := make([]ComputedSubmenuItem, len(submenu.items))
 	isFocused := isSubmenuOpen && !submenu.childOpen
-	for i, item := range submenu.items {
+	renderItem := func(i int) ComputedSubmenuItem {
+		item := submenu.items[i]
 		text := item.render(i == submenu.cursor && item.isSelectable(), isSubmenuOpen, isFocused, itemWidth)
-
-		computedItems[i] = ComputedSubmenuItem{
-			text:   text,
-			height: lipgloss.Height(text),
-		}
+		return ComputedSubmenuItem{text: text, height: lipgloss.Height(text)}
 	}
 
-	// Submenus can scroll, and each item can be any number of lines, so our layout engine
-	// needs to be a little bit smart.
-
-	// 1. Start with the selected item. We will always display this.
+	// Items can span multiple lines. Measure from the cursor outward so we
+	// stop rendering as soon as we reach each edge of the viewport.
+	visible := make([]ComputedSubmenuItem, 1, min(len(submenu.items), max(1, height)))
+	visible[0] = renderItem(submenu.cursor)
+	totalHeight := visible[0].height
 	topOverflow := false
 	bottomOverflow := false
-	rangeStart := submenu.cursor
-	rangeEnd := submenu.cursor + 1
-	totalHeight := computedItems[submenu.cursor].height
 
-	// 2. Add items backward from the selected item...
-	for i := rangeStart - 1; i >= 0; i-- {
-		// ... until an item doesn't fit. In this case, show a "..." indicator at the top instead
-		// of adding that item.
-		if totalHeight+computedItems[i].height >= height && i != 0 {
+	// Fill upwards first, reserving a line for "..." unless we reach the first item.
+	for i := submenu.cursor - 1; i >= 0; i-- {
+		item := renderItem(i)
+		if totalHeight+item.height >= height && i != 0 {
 			topOverflow = true
 			totalHeight++
 			break
 		}
 
-		rangeStart = i
-		totalHeight += computedItems[i].height
+		visible = append(visible, item)
+		totalHeight += item.height
 	}
+	slices.Reverse(visible)
 
-	// 3. Add items forward from the selected item...
-	for i := rangeEnd; i < len(computedItems); i++ {
-		// ... until an item doesn't fit. In this case, show a "..." indicator at the bottom
-		// instead of adding that item.
-		if totalHeight+computedItems[i].height >= height && i != len(computedItems)-1 {
+	// Fill any remaining space below the cursor.
+	for i := submenu.cursor + 1; i < len(submenu.items); i++ {
+		item := renderItem(i)
+		if totalHeight+item.height >= height && i != len(submenu.items)-1 {
 			bottomOverflow = true
 			totalHeight++
 			break
 		}
 
-		rangeEnd = i + 1
-		totalHeight += computedItems[i].height
+		visible = append(visible, item)
+		totalHeight += item.height
 	}
 
-	// 4. Make sure everything fits after adding the overflow indicators by popping
-	//    items from the start until we no longer exceed the height.
-	for totalHeight > height && rangeStart < rangeEnd {
+	// Make room for the overflow indicators by dropping items from the top.
+	for totalHeight > height && len(visible) > 0 {
 		if !topOverflow {
 			topOverflow = true
 			totalHeight++
 		}
 
-		totalHeight -= computedItems[rangeStart].height
-		rangeStart++
+		totalHeight -= visible[0].height
+		visible = visible[1:]
 	}
 
-	// 5. Clamp the range so we can NEVER crash.
-	rangeStart = max(0, rangeStart)
-	rangeEnd = max(rangeStart, min(rangeEnd, len(computedItems)))
-
-	// Now we have a range of all menu items that can fit on screen, and we can create the
-	// final string.
 	overflow := lipgloss.NewStyle().
 		Background(DarkGray).
 		MarginLeft(2).
@@ -526,7 +511,7 @@ func (submenu *Submenu) Render(isSubmenuOpen bool, height int, width int) string
 	}
 
 	// Add the rendered items.
-	for i, item := range computedItems[rangeStart:rangeEnd] {
+	for i, item := range visible {
 		if i != 0 {
 			s.WriteByte('\n')
 		}
