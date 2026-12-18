@@ -10,17 +10,9 @@ int writeString(const void *buf, NSInteger n);
 */
 import "C"
 
-import (
-	"sync"
-	"unsafe"
-)
+import "unsafe"
 
-var lock = sync.Mutex{}
-
-func WriteString(str string) error {
-	lock.Lock()
-	defer lock.Unlock()
-
+func writeString(str string) error {
 	buf := []byte(str)
 
 	var ok C.int

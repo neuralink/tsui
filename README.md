@@ -71,7 +71,9 @@ nix build
 
 ### With Go
 
-If you want to use Nix, you can still build with the Go toolchain. You will need Go installed and, on Linux, `libx11-dev`. On Wayland Linux sessions, install `wl-clipboard` if you want native Wayland clipboard support; tsui falls back to X11 when `wl-copy` is unavailable. On macOS, you may also need the XCode command line tools.
+To build without Nix, install Go and, on Linux, `libx11-dev`. On Wayland, install `wl-clipboard` for native clipboard support. tsui falls back to X11 when `wl-copy` is unavailable. On macOS, you may also need the Xcode command line tools.
+
+To build without a C compiler, run `CGO_ENABLED=0 go build .`. This build uses `pbcopy` on macOS and `wl-copy` on Wayland. Copying under X11 requires cgo.
 
 Develop:
 
