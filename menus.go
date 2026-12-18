@@ -25,6 +25,8 @@ func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatu
 	if len(peers) == 0 {
 		items = append(items, &ui.DividerSubmenuItem{})
 	} else {
+		// Keep relative times tied to this refresh even if the preview is opened later.
+		now := time.Now()
 		for _, peer := range peers {
 			peerName := libts.PeerName(peer)
 
@@ -42,7 +44,9 @@ func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatu
 			items = append(items, &ui.LabeledSubmenuItem{
 				Label:           peerName,
 				AdditionalLabel: osName,
-				ChildSubmenu:    buildMachineDetailsSubmenu(peer),
+				BuildChildSubmenu: func() *ui.Submenu {
+					return buildMachineDetailsSubmenu(peer, now)
+				},
 				OnActivate: func() tea.Msg {
 					err := clipboard.WriteString(peer.TailscaleIPs[0].String())
 					if err != nil {
@@ -58,7 +62,7 @@ func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatu
 	return items
 }
 
-func buildMachineDetailsSubmenu(peer *ipnstate.PeerStatus) *ui.Submenu {
+func buildMachineDetailsSubmenu(peer *ipnstate.PeerStatus, now time.Time) *ui.Submenu {
 	peerName := libts.PeerName(peer)
 	items := []ui.SubmenuItem{
 		&ui.TitleSubmenuItem{Label: "Machine Details"},
@@ -123,7 +127,7 @@ func buildMachineDetailsSubmenu(peer *ipnstate.PeerStatus) *ui.Submenu {
 	if peer.Online {
 		status = "Connected"
 	} else if !peer.LastSeen.IsZero() {
-		status = fmt.Sprintf("Last seen %s ago", ui.FormatDuration(time.Since(peer.LastSeen)))
+		status = fmt.Sprintf("Last seen %s ago", ui.FormatDuration(now.Sub(peer.LastSeen)))
 	}
 	addInfoItem("Status", status)
 
@@ -132,7 +136,7 @@ func buildMachineDetailsSubmenu(peer *ipnstate.PeerStatus) *ui.Submenu {
 	}
 	if peer.KeyExpiry != nil {
 		keyExpiry := "Expired"
-		if duration := time.Until(*peer.KeyExpiry); duration > 0 {
+		if duration := peer.KeyExpiry.Sub(now); duration > 0 {
 			keyExpiry = ui.FormatDuration(duration)
 		}
 		addInfoItem("Key Expiry", keyExpiry)
