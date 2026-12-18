@@ -57,6 +57,8 @@ type LabeledSubmenuItem struct {
 	AdditionalLabel string
 	// Optional submenu shown to the right when this item is selected.
 	ChildSubmenu *Submenu
+	// Build ChildSubmenu on first use instead of supplying it up front.
+	BuildChildSubmenu func() *Submenu
 	// Visual variant.
 	Variant SubmenuItemVariant
 	// Callback when the item is activated.
@@ -78,6 +80,10 @@ func (item *LabeledSubmenuItem) clearActiveFlag() {
 }
 
 func (item *LabeledSubmenuItem) childSubmenu() *Submenu {
+	if item.ChildSubmenu == nil && item.BuildChildSubmenu != nil {
+		item.ChildSubmenu = item.BuildChildSubmenu()
+		item.BuildChildSubmenu = nil
+	}
 	return item.ChildSubmenu
 }
 
@@ -612,8 +618,11 @@ func (submenu *Submenu) ResetCursor() {
 func (submenu *Submenu) SetItems(items []SubmenuItem) {
 	childOpen := submenu.childOpen
 	childCursor := 0
-	if child := submenu.selectedChildSubmenu(); child != nil {
-		childCursor = child.cursor
+	// Don't build an unseen child just to discard it on refresh.
+	if childOpen {
+		if child := submenu.selectedChildSubmenu(); child != nil {
+			childCursor = child.cursor
+		}
 	}
 
 	submenu.items = items
