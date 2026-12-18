@@ -80,9 +80,9 @@ type model struct {
 	// Result of the update checker.
 	latestVersion string
 
-	// Frame counter for the loading animation. This is always running in the background,
-	// even if the animation is not visible.
-	animationT int
+	// Frame counter and outstanding tick for the loading animation.
+	animationT           int
+	animationTickPending bool
 }
 
 // Initialize the application state.
@@ -122,9 +122,6 @@ func (m model) Init() tea.Cmd {
 		}),
 		tea.Tick(pingTickInterval, func(_ time.Time) tea.Msg {
 			return pingTickMsg{}
-		}),
-		tea.Tick(ui.PoggersAnimationInterval, func(_ time.Time) tea.Msg {
-			return animationTickMsg{}
 		}),
 		// And fetch the latest version.
 		fetchLatestVersion,
