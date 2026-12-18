@@ -104,6 +104,7 @@ func fetchLatestVersion() tea.Msg {
 
 // Bubbletea update function; our main "event" handler.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		needsClear := msg.Width < m.terminalWidth || msg.Height > m.terminalHeight
@@ -113,7 +114,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Needed to clear artifacts in certain terminals.
 		if needsClear {
-			return m, tea.ClearScreen
+			cmd = tea.ClearScreen
 		}
 
 	case tea.KeyMsg:
@@ -199,10 +200,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}),
 		)
 	case animationTickMsg:
+		m.animationTickPending = false
+		if !m.showsLoadingAnimation() {
+			return m, nil
+		}
 		m.animationT++
-		return m, tea.Tick(ui.PoggersAnimationInterval, func(_ time.Time) tea.Msg {
-			return animationTickMsg{}
-		})
 
 	// When our updaters return, update our model and refresh the menus.
 	case stateMsg:
@@ -252,5 +254,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	return m, nil
+	// A tick already in flight can serve a new loading screen if the state
+	// changes twice before it arrives. Never start a second timer chain.
+	if !m.animationTickPending && m.showsLoadingAnimation() {
+		m.animationTickPending = true
+		cmd = tea.Batch(cmd, tea.Tick(ui.PoggersAnimationInterval, func(_ time.Time) tea.Msg {
+			return animationTickMsg{}
+		}))
+	}
+	return m, cmd
 }
