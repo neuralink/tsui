@@ -6,7 +6,7 @@ package clipboard
 #include <stdint.h>
 #include <string.h>
 
-int writeString(
+void writeString(
 	unsigned char* buf,
 	size_t         n,
 	uintptr_t      statusHandle

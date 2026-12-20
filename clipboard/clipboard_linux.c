@@ -6,8 +6,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 
-// sendStatus is a function from the Go side. Must only be called once per handle.
-extern void sendStatus(uintptr_t statusHandle, int value);
+#include "_cgo_export.h"
 
 // libX11 is loaded at runtime instead of being linked, so that tsui can still start on
 // systems without X11 installed (e.g. headless servers). Only the clipboard needs it.
@@ -131,6 +130,7 @@ void writeString(unsigned char *buf, size_t n, uintptr_t statusHandle)
 
         // Someone wants to paste our data.
         case SelectionRequest:
+        {
             XSelectionRequestEvent *xsr = &event.xselectionrequest;
 
             if (xsr->selection != clipboardAtom)
@@ -178,6 +178,7 @@ void writeString(unsigned char *buf, size_t n, uintptr_t statusHandle)
             }
 
             break;
+        }
         }
     }
 }
