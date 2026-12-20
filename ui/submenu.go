@@ -437,9 +437,14 @@ func (submenu *Submenu) Render(isSubmenuOpen bool, height int, width int) string
 		return ""
 	}
 
+	var child *Submenu
+	if isSubmenuOpen {
+		child = submenu.selectedChildSubmenu()
+	}
+
 	itemWidth := min(defaultSubmenuItemWidth, width)
 	childWidth := 0
-	if submenu.selectedChildSubmenu() != nil {
+	if child != nil {
 		childWidth = min(defaultSubmenuItemWidth, max(minSubmenuItemWidth, width/2))
 		itemWidth = max(minSubmenuItemWidth, width-childWidth)
 	}
@@ -545,10 +550,10 @@ func (submenu *Submenu) Render(isSubmenuOpen bool, height int, width int) string
 	}
 
 	rendered := s.String()
-	if child := submenu.selectedChildSubmenu(); isSubmenuOpen && child != nil {
+	if child != nil {
 		return lipgloss.JoinHorizontal(lipgloss.Top,
 			rendered,
-			child.Render(isSubmenuOpen && submenu.childOpen, height, childWidth))
+			child.Render(submenu.childOpen, height, childWidth))
 	}
 
 	return rendered
