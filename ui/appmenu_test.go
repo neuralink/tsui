@@ -20,6 +20,22 @@ func TestAppmenuCloseSubmenuWithNoItems(t *testing.T) {
 	}
 }
 
+func TestAppmenuRenderClosedSubmenuSkipsChild(t *testing.T) {
+	networkDevices := &AppmenuItem{Label: "Network Devices"}
+	networkDevices.Submenu.SetItems([]SubmenuItem{
+		&LabeledSubmenuItem{Label: "nas", BuildChildSubmenu: func() *Submenu {
+			t.Fatal("built machine details while Network Devices was closed")
+			return nil
+		}},
+	})
+
+	var appmenu Appmenu
+	appmenu.SetItems([]*AppmenuItem{networkDevices})
+	if rendered := appmenu.Render(20, 80); !strings.Contains(rendered, "nas") {
+		t.Fatal("expected the device list to be visible")
+	}
+}
+
 func TestAppmenuRenderChildSubmenuPreviewFitsWidth(t *testing.T) {
 	// Network Devices shows the selected device's details next to the device
 	// list as soon as the submenu is open, which doesn't fit beside the main
