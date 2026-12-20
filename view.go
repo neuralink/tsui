@@ -215,6 +215,11 @@ func renderStatusBar(m *model) string {
 	return left + right
 }
 
+func (m *model) showsLoadingAnimation() bool {
+	return m.terminalWidth != 0 && m.terminalHeight != 0 &&
+		(m.state.BackendState == ipn.NoState || (m.state.BackendState == ipn.Starting && m.state.AuthURL == ""))
+}
+
 // Bubbletea's main render function. Called after state updates.
 func (m model) View() string {
 	// Don't render anything before we have our initial terminal info.
@@ -286,11 +291,8 @@ func (m model) View() string {
 			`Press . to bring Tailscale up.`,
 		}, "\n"))
 
-	case ipn.NoState:
-		middle = renderMiddleBanner(&m, middleHeight, ui.PoggersAnimationFrame(m.animationT))
-
-	case ipn.Starting:
-		if m.state.AuthURL == "" {
+	case ipn.NoState, ipn.Starting:
+		if m.showsLoadingAnimation() {
 			middle = renderMiddleBanner(&m, middleHeight, ui.PoggersAnimationFrame(m.animationT))
 		} else {
 			// If we have an AuthURL in the Starting state, that means the user is reauthenticating.
