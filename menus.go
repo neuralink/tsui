@@ -44,6 +44,10 @@ func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatu
 				AdditionalLabel: osName,
 				ChildSubmenu:    buildMachineDetailsSubmenu(peer),
 				OnActivate: func() tea.Msg {
+					if len(peer.TailscaleIPs) == 0 {
+						return errorMsg(fmt.Errorf("%s has no Tailscale address", peerName))
+					}
+
 					err := clipboard.WriteString(peer.TailscaleIPs[0].String())
 					if err != nil {
 						return errorMsg(err)
