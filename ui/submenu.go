@@ -593,6 +593,16 @@ func (submenu *Submenu) ResetCursor() {
 	}
 }
 
+// The submenu's items, in display order.
+func (submenu *Submenu) Items() []SubmenuItem {
+	return submenu.items
+}
+
+// The index of the selected item.
+func (submenu *Submenu) Cursor() int {
+	return submenu.cursor
+}
+
 // Set the items list and ensure the cursor is within bounds and on a selectable item.
 func (submenu *Submenu) SetItems(items []SubmenuItem) {
 	childOpen := submenu.childOpen

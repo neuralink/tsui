@@ -17,6 +17,10 @@ import (
 	"tailscale.com/types/preftype"
 )
 
+// Set the exit node through the daemon. Tests replace this to drive the exit-node menu without a
+// running tailscaled.
+var setExitNode = libts.SetExitNode
+
 func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatus) []ui.SubmenuItem {
 	items := []ui.SubmenuItem{
 		&ui.TitleSubmenuItem{Label: title},
@@ -170,8 +174,8 @@ func trimTrailingDot(s string) string {
 
 // Update all of the menu UIs from the current state.
 // buildExitNodeItem is the toggleable menu entry for a single exit node. A toggleable item marks
-// itself active before its command runs, so a selection that fails has to clear that flag again;
-// otherwise the menu keeps showing an exit node that was never selected.
+// itself active before its command runs, so a selection that fails has to restore the previous
+// selection; otherwise the menu keeps showing an exit node that was never selected.
 func buildExitNodeItem(exitNode *ipnstate.PeerStatus, pingLabel string, isActive bool) *ui.ToggleableSubmenuItem {
 	item := &ui.ToggleableSubmenuItem{
 		LabeledSubmenuItem: ui.LabeledSubmenuItem{
@@ -182,9 +186,10 @@ func buildExitNodeItem(exitNode *ipnstate.PeerStatus, pingLabel string, isActive
 		IsActive: isActive,
 	}
 	item.OnActivate = func() tea.Msg {
-		if err := libts.SetExitNode(ctx, exitNode); err != nil {
-			item.IsActive = false
-			return errorMsg(err)
+		if err := setExitNode(ctx, exitNode); err != nil {
+			// This runs off the UI loop, so it must not touch item.IsActive. Update restores the
+			// selection from the daemon's state when it handles the failure.
+			return exitNodeSelectionFailedMsg{err}
 		}
 		return updateState()
 	}
@@ -304,9 +309,9 @@ func (m *model) updateMenus() {
 				LabeledSubmenuItem: ui.LabeledSubmenuItem{
 					Label: "None",
 					OnActivate: func() tea.Msg {
-						err := libts.SetExitNode(ctx, nil)
+						err := setExitNode(ctx, nil)
 						if err != nil {
-							return errorMsg(err)
+							return exitNodeSelectionFailedMsg{err}
 						}
 						return updateState()
 					},

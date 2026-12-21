@@ -34,6 +34,10 @@ type latestVersionMsg string
 // Message representing some transient error.
 type errorMsg error
 
+// Message reporting that an exit-node selection failed. The daemon never applied the change, so
+// the menu has to be rebuilt from the state it is still in.
+type exitNodeSelectionFailedMsg struct{ err error }
+
 // Messaging containing a success message to temporarily display.
 type successMsg string
 
@@ -47,8 +51,11 @@ type statusExpiredMsg int
 
 // Command that retrieves a new Tailscale state and triggers a stateMsg.
 // This will be run in a goroutine by the bubbletea runtime.
+// Tests replace getState to drive the model without a running tailscaled.
+var getState = libts.GetState
+
 func updateState() tea.Msg {
-	state, err := libts.GetState(ctx)
+	state, err := getState(ctx)
 	if err != nil {
 		return errorMsg(err)
 	}
@@ -219,7 +226,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.latestVersion = string(msg)
 
 	// Display status bar notices.
-	case errorMsg, successMsg, tipMsg:
+	case errorMsg, successMsg, tipMsg, exitNodeSelectionFailedMsg:
 		var lifetime time.Duration
 
 		switch msg := msg.(type) {
@@ -227,6 +234,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusType = statusTypeError
 			m.statusText = msg.Error()
 			lifetime = errorLifetime
+		case exitNodeSelectionFailedMsg:
+			m.statusType = statusTypeError
+			m.statusText = msg.err.Error()
+			lifetime = errorLifetime
+			// The item marked itself active before its command ran and the daemon did not apply
+			// the change, so rebuild the exit-node menu from the state the daemon is still in.
+			// The refresh below then confirms the selection against the daemon itself.
+			m.updateMenus()
 		case successMsg:
 			m.statusType = statusTypeSuccess
 			m.statusText = string(msg)
