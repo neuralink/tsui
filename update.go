@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -34,11 +35,15 @@ type latestVersionMsg string
 // Message representing some transient error.
 type errorMsg error
 
-// Message reporting that an exit-node selection failed. It names the item that failed, so the
-// marker can be put back on the item the daemon is still using without rebuilding the submenu.
+// Message reporting that an exit-node selection failed. It carries the request it belongs to -
+// the entry, the peer, and which activation of that entry - so Update can tell a current failure
+// from one whose selection the operator has already moved on from.
 type exitNodeSelectionFailedMsg struct {
-	item *ui.ToggleableSubmenuItem
-	err  error
+	item     *ui.ToggleableSubmenuItem
+	nodeID   string
+	seq      uint64
+	requests *uint64
+	err      error
 }
 
 // Messaging containing a success message to temporarily display.
@@ -241,19 +246,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusType = statusTypeError
 			m.statusText = msg.err.Error()
 			lifetime = errorLifetime
-			// The item marked itself active before its command ran and the daemon did not apply
-			// the change. Touch only the items involved: clear the one that failed and put the
-			// marker back on the one the daemon is still using. A failure whose item is no longer
-			// active is stale - the operator has selected something since - and must not touch the
-			// menu at all, or it would overwrite that newer selection.
-			if msg.item.IsActive {
+			// The item marked itself active before its command ran and the daemon did not apply the
+			// change. Only the request the operator is still waiting on may move a marker: the
+			// failure has to be the latest activation of its entry, and that entry has to be the
+			// one currently selected. Anything else is stale - the entry was replaced by a menu
+			// rebuild, or the operator activated it again, or selected a different peer - and must
+			// leave the menu alone.
+			latest := msg.requests != nil && atomic.LoadUint64(msg.requests) == msg.seq
+			if latest && m.activeExitNodeItem() == msg.item {
 				msg.item.IsActive = false
-				if label := m.currentExitNodeLabel(); label != "" {
-					for _, item := range m.exitNodes.Submenu.Items() {
-						if toggle, ok := item.(*ui.ToggleableSubmenuItem); ok && toggle.Label == label {
-							toggle.IsActive = true
-						}
-					}
+				if current := m.exitNodeItems[m.currentExitNodeID()]; current != nil {
+					current.IsActive = true
 				}
 			}
 		case successMsg:

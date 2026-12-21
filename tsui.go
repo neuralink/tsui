@@ -64,6 +64,10 @@ type model struct {
 	networkDevices *ui.AppmenuItem
 	settings       *ui.AppmenuItem
 
+	// Exit-node menu entries by the peer's stable node ID, so a failed selection can be matched to
+	// the entry it came from without comparing display labels. The empty ID is the "None" entry.
+	exitNodeItems map[string]*ui.ToggleableSubmenuItem
+
 	// Current width of the terminal.
 	terminalWidth int
 	// Current height of the terminal.
