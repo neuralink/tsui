@@ -34,9 +34,12 @@ type latestVersionMsg string
 // Message representing some transient error.
 type errorMsg error
 
-// Message reporting that an exit-node selection failed. The daemon never applied the change, so
-// the menu has to be rebuilt from the state it is still in.
-type exitNodeSelectionFailedMsg struct{ err error }
+// Message reporting that an exit-node selection failed. It names the item that failed, so the
+// marker can be put back on the item the daemon is still using without rebuilding the submenu.
+type exitNodeSelectionFailedMsg struct {
+	item *ui.ToggleableSubmenuItem
+	err  error
+}
 
 // Messaging containing a success message to temporarily display.
 type successMsg string
@@ -239,11 +242,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusText = msg.err.Error()
 			lifetime = errorLifetime
 			// The item marked itself active before its command ran and the daemon did not apply
-			// the change, so rebuild the exit-node menu from the state the daemon is still in.
-			// Only that menu is rebuilt: another control may have its own edit in flight, and
-			// recreating it from the cached prefs would show a value the daemon is about to
-			// contradict. The refresh below then confirms the selection against the daemon.
-			m.rebuildExitNodesMenu()
+			// the change. Touch only the items involved: clear the one that failed and put the
+			// marker back on the one the daemon is still using. A failure whose item is no longer
+			// active is stale - the operator has selected something since - and must not touch the
+			// menu at all, or it would overwrite that newer selection.
+			if msg.item.IsActive {
+				msg.item.IsActive = false
+				if label := m.currentExitNodeLabel(); label != "" {
+					for _, item := range m.exitNodes.Submenu.Items() {
+						if toggle, ok := item.(*ui.ToggleableSubmenuItem); ok && toggle.Label == label {
+							toggle.IsActive = true
+						}
+					}
+				}
+			}
 		case successMsg:
 			m.statusType = statusTypeSuccess
 			m.statusText = string(msg)

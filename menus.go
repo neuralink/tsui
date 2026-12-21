@@ -21,6 +21,23 @@ import (
 // running tailscaled.
 var setExitNode = libts.SetExitNode
 
+// The label of the exit-node item that turns the exit node off.
+const exitNodeNoneLabel = "None"
+
+// The label of the exit-node item the daemon is still using, or "" when the state names an exit
+// node that is not in the list.
+func (m *model) currentExitNodeLabel() string {
+	if m.state.CurrentExitNode == nil {
+		return exitNodeNoneLabel
+	}
+	for _, peer := range m.state.ExitNodes {
+		if peer.ID == *m.state.CurrentExitNode {
+			return libts.PeerName(peer)
+		}
+	}
+	return ""
+}
+
 func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatus) []ui.SubmenuItem {
 	items := []ui.SubmenuItem{
 		&ui.TitleSubmenuItem{Label: title},
@@ -187,54 +204,13 @@ func buildExitNodeItem(exitNode *ipnstate.PeerStatus, pingLabel string, isActive
 	}
 	item.OnActivate = func() tea.Msg {
 		if err := setExitNode(ctx, exitNode); err != nil {
-			// This runs off the UI loop, so it must not touch item.IsActive. Update restores the
-			// selection from the daemon's state when it handles the failure.
-			return exitNodeSelectionFailedMsg{err}
+			// This runs off the UI loop, so it must not touch item.IsActive. It names the item it
+			// belongs to, and Update puts that item's marker back.
+			return exitNodeSelectionFailedMsg{item: item, err: err}
 		}
 		return updateState()
 	}
 	return item
-}
-
-// Rebuild the exit-node submenu from the state the model already has. The failure path calls this
-// on its own so an unrelated menu is not rebuilt from a cached snapshot while its own edit is
-// still in flight.
-func (m *model) rebuildExitNodesMenu() {
-	exitNodeItems := make([]ui.SubmenuItem, 2+len(m.state.ExitNodes))
-	exitNodeItems[0] = &ui.ToggleableSubmenuItem{
-		LabeledSubmenuItem: ui.LabeledSubmenuItem{
-			Label: "None",
-			OnActivate: func() tea.Msg {
-				err := setExitNode(ctx, nil)
-				if err != nil {
-					return exitNodeSelectionFailedMsg{err}
-				}
-				return updateState()
-			},
-		},
-		IsActive: m.state.CurrentExitNode == nil,
-	}
-	exitNodeItems[1] = &ui.DividerSubmenuItem{}
-	for i, exitNode := range m.state.ExitNodes {
-		// Offset for the "None" item and the divider.
-		i += 2
-
-		pingLabel := "???"
-		if !exitNode.Online {
-			pingLabel = "Offline"
-		} else if m.pings[exitNode.ID] != nil {
-			pingLabel = fmt.Sprintf("%dms", int(math.Round(m.pings[exitNode.ID].LatencySeconds*1000)))
-		}
-
-		exitNodeItems[i] = buildExitNodeItem(
-			exitNode,
-			pingLabel,
-			m.state.CurrentExitNode != nil && exitNode.ID == *m.state.CurrentExitNode,
-		)
-	}
-
-	m.exitNodes.AdditionalLabel = m.state.CurrentExitNodeName
-	m.exitNodes.Submenu.SetItems(exitNodeItems)
 }
 
 func (m *model) updateMenus() {
@@ -344,7 +320,43 @@ func (m *model) updateMenus() {
 		}
 
 		// Update the exit node submenu.
-		m.rebuildExitNodesMenu()
+		{
+			exitNodeItems := make([]ui.SubmenuItem, 2+len(m.state.ExitNodes))
+			noneItem := &ui.ToggleableSubmenuItem{
+				LabeledSubmenuItem: ui.LabeledSubmenuItem{
+					Label: exitNodeNoneLabel,
+				},
+				IsActive: m.state.CurrentExitNode == nil,
+			}
+			noneItem.OnActivate = func() tea.Msg {
+				if err := setExitNode(ctx, nil); err != nil {
+					return exitNodeSelectionFailedMsg{item: noneItem, err: err}
+				}
+				return updateState()
+			}
+			exitNodeItems[0] = noneItem
+			exitNodeItems[1] = &ui.DividerSubmenuItem{}
+			for i, exitNode := range m.state.ExitNodes {
+				// Offset for the "None" item and the divider.
+				i += 2
+
+				pingLabel := "???"
+				if !exitNode.Online {
+					pingLabel = "Offline"
+				} else if m.pings[exitNode.ID] != nil {
+					pingLabel = fmt.Sprintf("%dms", int(math.Round(m.pings[exitNode.ID].LatencySeconds*1000)))
+				}
+
+				exitNodeItems[i] = buildExitNodeItem(
+					exitNode,
+					pingLabel,
+					m.state.CurrentExitNode != nil && exitNode.ID == *m.state.CurrentExitNode,
+				)
+			}
+
+			m.exitNodes.AdditionalLabel = m.state.CurrentExitNodeName
+			m.exitNodes.Submenu.SetItems(exitNodeItems)
+		}
 
 		// Update the network devices submenu.
 		{
