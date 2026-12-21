@@ -44,6 +44,10 @@ func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatu
 				AdditionalLabel: osName,
 				ChildSubmenu:    buildMachineDetailsSubmenu(peer),
 				OnActivate: func() tea.Msg {
+					if len(peer.TailscaleIPs) == 0 {
+						return errorMsg(fmt.Errorf("%s has no Tailscale address", peerName))
+					}
+
 					err := clipboard.WriteString(peer.TailscaleIPs[0].String())
 					if err != nil {
 						return errorMsg(err)
@@ -165,6 +169,28 @@ func trimTrailingDot(s string) string {
 }
 
 // Update all of the menu UIs from the current state.
+// buildExitNodeItem is the toggleable menu entry for a single exit node. A toggleable item marks
+// itself active before its command runs, so a selection that fails has to clear that flag again;
+// otherwise the menu keeps showing an exit node that was never selected.
+func buildExitNodeItem(exitNode *ipnstate.PeerStatus, pingLabel string, isActive bool) *ui.ToggleableSubmenuItem {
+	item := &ui.ToggleableSubmenuItem{
+		LabeledSubmenuItem: ui.LabeledSubmenuItem{
+			Label:           libts.PeerName(exitNode),
+			AdditionalLabel: pingLabel,
+			IsDim:           !exitNode.Online,
+		},
+		IsActive: isActive,
+	}
+	item.OnActivate = func() tea.Msg {
+		if err := libts.SetExitNode(ctx, exitNode); err != nil {
+			item.IsActive = false
+			return errorMsg(err)
+		}
+		return updateState()
+	}
+	return item
+}
+
 func (m *model) updateMenus() {
 	if m.state.BackendState == ipn.Running {
 		// Update the device info submenu.
@@ -299,21 +325,11 @@ func (m *model) updateMenus() {
 					pingLabel = fmt.Sprintf("%dms", int(math.Round(m.pings[exitNode.ID].LatencySeconds*1000)))
 				}
 
-				exitNodeItems[i] = &ui.ToggleableSubmenuItem{
-					LabeledSubmenuItem: ui.LabeledSubmenuItem{
-						Label:           libts.PeerName(exitNode),
-						AdditionalLabel: pingLabel,
-						OnActivate: func() tea.Msg {
-							err := libts.SetExitNode(ctx, exitNode)
-							if err != nil {
-								return errorMsg(err)
-							}
-							return updateState()
-						},
-						IsDim: !exitNode.Online,
-					},
-					IsActive: m.state.CurrentExitNode != nil && exitNode.ID == *m.state.CurrentExitNode,
-				}
+				exitNodeItems[i] = buildExitNodeItem(
+					exitNode,
+					pingLabel,
+					m.state.CurrentExitNode != nil && exitNode.ID == *m.state.CurrentExitNode,
+				)
 			}
 
 			m.exitNodes.AdditionalLabel = m.state.CurrentExitNodeName

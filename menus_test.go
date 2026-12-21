@@ -28,3 +28,21 @@ func TestMachineDetailsSubmenuExpiredKey(t *testing.T) {
 	}
 	t.Fatalf("Key Expiry item not rendered:\n%s", rendered)
 }
+
+func TestExitNodeSelectionIsRevertedWhenTheSelectionFails(t *testing.T) {
+	// A peer with no Tailscale addresses makes SetExitNode fail before it reaches the daemon, so
+	// this exercises the error path without one.
+	peer := &ipnstate.PeerStatus{ID: "n123", HostName: "addressless"}
+	item := buildExitNodeItem(peer, "", false)
+
+	// ToggleableSubmenuItem.onActivate sets this before the command runs.
+	item.IsActive = true
+	msg := item.OnActivate()
+
+	if _, ok := msg.(errorMsg); !ok {
+		t.Fatalf("expected errorMsg for a failed selection, got %T", msg)
+	}
+	if item.IsActive {
+		t.Fatal("exit node item stayed active after the selection failed")
+	}
+}

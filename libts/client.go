@@ -2,6 +2,7 @@ package libts
 
 import (
 	"context"
+	"errors"
 	"runtime"
 
 	"tailscale.com/client/tailscale"
@@ -11,6 +12,11 @@ import (
 )
 
 var ts = &tailscale.LocalClient{}
+
+// ErrNoAddress is returned when a peer reported by the Tailscale daemon has no Tailscale IP
+// addresses. The daemon builds the address list by filtering the node's addresses, so a peer can
+// legitimately have none.
+var ErrNoAddress = errors.New("peer has no Tailscale address")
 
 // Return the Tailscale daemon status. Returns an error if the daemon is not running.
 func Status(ctx context.Context) (*ipnstate.Status, error) {
@@ -40,6 +46,9 @@ func StartLoginInteractive(ctx context.Context) error {
 
 // Ping a peer.
 func PingPeer(ctx context.Context, peer *ipnstate.PeerStatus) (*ipnstate.PingResult, error) {
+	if len(peer.TailscaleIPs) == 0 {
+		return nil, ErrNoAddress
+	}
 	// Discovery ping is the most reliable because it doesn't rely on the host accepting ICMP or anything.
 	// This is what `tailscale ping` uses by default.
 	return ts.Ping(ctx, peer.TailscaleIPs[0], tailcfg.PingDisco)
@@ -100,6 +109,10 @@ func SetExitNode(ctx context.Context, peer *ipnstate.PeerStatus) error {
 	if peer == nil {
 		prefs.ClearExitNode()
 	} else {
+		if len(peer.TailscaleIPs) == 0 {
+			return ErrNoAddress
+		}
+
 		status, err := ts.Status(ctx)
 		if err != nil {
 			return err
