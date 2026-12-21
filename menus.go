@@ -196,6 +196,47 @@ func buildExitNodeItem(exitNode *ipnstate.PeerStatus, pingLabel string, isActive
 	return item
 }
 
+// Rebuild the exit-node submenu from the state the model already has. The failure path calls this
+// on its own so an unrelated menu is not rebuilt from a cached snapshot while its own edit is
+// still in flight.
+func (m *model) rebuildExitNodesMenu() {
+	exitNodeItems := make([]ui.SubmenuItem, 2+len(m.state.ExitNodes))
+	exitNodeItems[0] = &ui.ToggleableSubmenuItem{
+		LabeledSubmenuItem: ui.LabeledSubmenuItem{
+			Label: "None",
+			OnActivate: func() tea.Msg {
+				err := setExitNode(ctx, nil)
+				if err != nil {
+					return exitNodeSelectionFailedMsg{err}
+				}
+				return updateState()
+			},
+		},
+		IsActive: m.state.CurrentExitNode == nil,
+	}
+	exitNodeItems[1] = &ui.DividerSubmenuItem{}
+	for i, exitNode := range m.state.ExitNodes {
+		// Offset for the "None" item and the divider.
+		i += 2
+
+		pingLabel := "???"
+		if !exitNode.Online {
+			pingLabel = "Offline"
+		} else if m.pings[exitNode.ID] != nil {
+			pingLabel = fmt.Sprintf("%dms", int(math.Round(m.pings[exitNode.ID].LatencySeconds*1000)))
+		}
+
+		exitNodeItems[i] = buildExitNodeItem(
+			exitNode,
+			pingLabel,
+			m.state.CurrentExitNode != nil && exitNode.ID == *m.state.CurrentExitNode,
+		)
+	}
+
+	m.exitNodes.AdditionalLabel = m.state.CurrentExitNodeName
+	m.exitNodes.Submenu.SetItems(exitNodeItems)
+}
+
 func (m *model) updateMenus() {
 	if m.state.BackendState == ipn.Running {
 		// Update the device info submenu.
@@ -303,43 +344,7 @@ func (m *model) updateMenus() {
 		}
 
 		// Update the exit node submenu.
-		{
-			exitNodeItems := make([]ui.SubmenuItem, 2+len(m.state.ExitNodes))
-			exitNodeItems[0] = &ui.ToggleableSubmenuItem{
-				LabeledSubmenuItem: ui.LabeledSubmenuItem{
-					Label: "None",
-					OnActivate: func() tea.Msg {
-						err := setExitNode(ctx, nil)
-						if err != nil {
-							return exitNodeSelectionFailedMsg{err}
-						}
-						return updateState()
-					},
-				},
-				IsActive: m.state.CurrentExitNode == nil,
-			}
-			exitNodeItems[1] = &ui.DividerSubmenuItem{}
-			for i, exitNode := range m.state.ExitNodes {
-				// Offset for the "None" item and the divider.
-				i += 2
-
-				pingLabel := "???"
-				if !exitNode.Online {
-					pingLabel = "Offline"
-				} else if m.pings[exitNode.ID] != nil {
-					pingLabel = fmt.Sprintf("%dms", int(math.Round(m.pings[exitNode.ID].LatencySeconds*1000)))
-				}
-
-				exitNodeItems[i] = buildExitNodeItem(
-					exitNode,
-					pingLabel,
-					m.state.CurrentExitNode != nil && exitNode.ID == *m.state.CurrentExitNode,
-				)
-			}
-
-			m.exitNodes.AdditionalLabel = m.state.CurrentExitNodeName
-			m.exitNodes.Submenu.SetItems(exitNodeItems)
-		}
+		m.rebuildExitNodesMenu()
 
 		// Update the network devices submenu.
 		{

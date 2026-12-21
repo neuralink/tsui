@@ -240,8 +240,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			lifetime = errorLifetime
 			// The item marked itself active before its command ran and the daemon did not apply
 			// the change, so rebuild the exit-node menu from the state the daemon is still in.
-			// The refresh below then confirms the selection against the daemon itself.
-			m.updateMenus()
+			// Only that menu is rebuilt: another control may have its own edit in flight, and
+			// recreating it from the cached prefs would show a value the daemon is about to
+			// contradict. The refresh below then confirms the selection against the daemon.
+			m.rebuildExitNodesMenu()
 		case successMsg:
 			m.statusType = statusTypeSuccess
 			m.statusText = string(msg)

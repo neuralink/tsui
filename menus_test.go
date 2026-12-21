@@ -81,6 +81,9 @@ func TestExitNodeSelectionIsRestoredWhenTheSelectionFails(t *testing.T) {
 		exitNodes:      &ui.AppmenuItem{Label: "Exit Nodes", Submenu: ui.Submenu{Exclusivity: ui.SubmenuExclusivityOne}},
 		networkDevices: &ui.AppmenuItem{Label: "Network Devices"},
 		settings:       &ui.AppmenuItem{Label: "Settings"},
+		// statusTypeError is the zero value, so the assertion at the end only means something if
+		// the model starts somewhere else.
+		statusType: statusTypeSuccess,
 		state: libts.State{
 			Prefs:        ipn.NewPrefs(),
 			BackendState: ipn.Running,
@@ -147,5 +150,74 @@ func TestExitNodeSelectionIsRestoredWhenTheSelectionFails(t *testing.T) {
 	}
 	if m.statusType != statusTypeError {
 		t.Fatalf("expected an error status, got %v", m.statusType)
+	}
+}
+
+func TestExitNodeFailureLeavesOtherControlsAlone(t *testing.T) {
+	valid := &ipnstate.PeerStatus{
+		ID:           "n1",
+		HostName:     "valid",
+		DNSName:      "valid.example.ts.net.",
+		TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.1")},
+		Online:       true,
+	}
+	addressless := &ipnstate.PeerStatus{
+		ID:       "n2",
+		HostName: "addressless",
+		DNSName:  "addressless.example.ts.net.",
+		Online:   true,
+	}
+
+	prefs := ipn.NewPrefs()
+	prefs.ShieldsUp = true // Allow Incoming Connections is off in the state the model holds.
+
+	m := model{
+		deviceInfo:     &ui.AppmenuItem{Label: "This Device"},
+		exitNodes:      &ui.AppmenuItem{Label: "Exit Nodes", Submenu: ui.Submenu{Exclusivity: ui.SubmenuExclusivityOne}},
+		networkDevices: &ui.AppmenuItem{Label: "Network Devices"},
+		settings:       &ui.AppmenuItem{Label: "Settings"},
+		state: libts.State{
+			Prefs:        prefs,
+			BackendState: ipn.Running,
+			Self:         &ipnstate.PeerStatus{ID: "self", DNSName: "self.example.ts.net."},
+			ExitNodes:    []*ipnstate.PeerStatus{valid, addressless},
+		},
+	}
+	m.updateMenus()
+
+	// The operator turns Allow Incoming Connections on. The control shows the requested value at
+	// once, while the daemon edit is still in flight and the cached prefs still say off.
+	find := func(items []ui.SubmenuItem) int {
+		t.Helper()
+		for i, item := range items {
+			if setting, ok := item.(*ui.SettingSubmenuItem); ok && setting.Label == "Allow Incoming Connections" {
+				return i
+			}
+		}
+		t.Fatal("no Allow Incoming Connections control in the settings submenu")
+		return -1
+	}
+	index := find(m.settings.Submenu.Items())
+	for m.settings.Submenu.Cursor() < index {
+		m.settings.Submenu.CursorDown()
+	}
+	for m.settings.Submenu.Cursor() > index {
+		m.settings.Submenu.CursorUp()
+	}
+	if cmd := m.settings.Submenu.Activate(); cmd == nil {
+		t.Fatal("Allow Incoming Connections returned no command")
+	}
+	if got := m.settings.Submenu.Items()[index].(*ui.SettingSubmenuItem).Value(); got != "Yes" {
+		t.Fatalf("the control did not take the requested value, got %q", got)
+	}
+
+	// An exit-node selection fails while that edit is still pending. Restoring the exit-node menu
+	// must not rebuild the settings control from the cached prefs.
+	next, _ := m.Update(exitNodeSelectionFailedMsg{libts.ErrNoAddress})
+	m = next.(model)
+
+	restored := find(m.settings.Submenu.Items())
+	if got := m.settings.Submenu.Items()[restored].(*ui.SettingSubmenuItem).Value(); got != "Yes" {
+		t.Fatalf("exit-node failure rebuilt the settings control from the cached prefs: Allow Incoming Connections is %q, want the pending %q", got, "Yes")
 	}
 }
