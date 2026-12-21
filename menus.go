@@ -5,6 +5,7 @@ import (
 	"math"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -16,6 +17,31 @@ import (
 	"tailscale.com/types/opt"
 	"tailscale.com/types/preftype"
 )
+
+// Set the exit node through the daemon. Tests replace this to drive the exit-node menu without a
+// running tailscaled.
+var setExitNode = libts.SetExitNode
+
+// The label of the exit-node item that turns the exit node off.
+const exitNodeNoneLabel = "None"
+
+// The node ID of the exit node the daemon is using. The empty ID is the "None" entry.
+func (m *model) currentExitNodeID() string {
+	if m.state.CurrentExitNode == nil {
+		return ""
+	}
+	return string(*m.state.CurrentExitNode)
+}
+
+// The exit-node entry the operator currently has selected, if any.
+func (m *model) activeExitNodeItem() *ui.ToggleableSubmenuItem {
+	for _, item := range m.exitNodes.Submenu.Items() {
+		if toggle, ok := item.(*ui.ToggleableSubmenuItem); ok && toggle.IsActive {
+			return toggle
+		}
+	}
+	return nil
+}
 
 func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatus) []ui.SubmenuItem {
 	items := []ui.SubmenuItem{
@@ -170,8 +196,8 @@ func trimTrailingDot(s string) string {
 
 // Update all of the menu UIs from the current state.
 // buildExitNodeItem is the toggleable menu entry for a single exit node. A toggleable item marks
-// itself active before its command runs, so a selection that fails has to clear that flag again;
-// otherwise the menu keeps showing an exit node that was never selected.
+// itself active before its command runs, so a selection that fails has to restore the previous
+// selection; otherwise the menu keeps showing an exit node that was never selected.
 func buildExitNodeItem(exitNode *ipnstate.PeerStatus, pingLabel string, isActive bool) *ui.ToggleableSubmenuItem {
 	item := &ui.ToggleableSubmenuItem{
 		LabeledSubmenuItem: ui.LabeledSubmenuItem{
@@ -181,10 +207,22 @@ func buildExitNodeItem(exitNode *ipnstate.PeerStatus, pingLabel string, isActive
 		},
 		IsActive: isActive,
 	}
+	// Requests made through this entry, so a failure can say which one it belongs to. An entry can
+	// be activated more than once before any answer arrives.
+	var requests uint64
 	item.OnActivate = func() tea.Msg {
-		if err := libts.SetExitNode(ctx, exitNode); err != nil {
-			item.IsActive = false
-			return errorMsg(err)
+		seq := atomic.AddUint64(&requests, 1)
+		if err := setExitNode(ctx, exitNode); err != nil {
+			// This runs off the UI loop, so it must not touch item.IsActive. It reports the entry,
+			// the peer, and which request it was, and Update decides whether that request is still
+			// the one the operator is waiting on.
+			return exitNodeSelectionFailedMsg{
+				item:     item,
+				nodeID:   string(exitNode.ID),
+				seq:      seq,
+				requests: &requests,
+				err:      err,
+			}
 		}
 		return updateState()
 	}
@@ -300,19 +338,29 @@ func (m *model) updateMenus() {
 		// Update the exit node submenu.
 		{
 			exitNodeItems := make([]ui.SubmenuItem, 2+len(m.state.ExitNodes))
-			exitNodeItems[0] = &ui.ToggleableSubmenuItem{
+			entries := make(map[string]*ui.ToggleableSubmenuItem, 1+len(m.state.ExitNodes))
+			noneItem := &ui.ToggleableSubmenuItem{
 				LabeledSubmenuItem: ui.LabeledSubmenuItem{
-					Label: "None",
-					OnActivate: func() tea.Msg {
-						err := libts.SetExitNode(ctx, nil)
-						if err != nil {
-							return errorMsg(err)
-						}
-						return updateState()
-					},
+					Label: exitNodeNoneLabel,
 				},
 				IsActive: m.state.CurrentExitNode == nil,
 			}
+			var noneRequests uint64
+			noneItem.OnActivate = func() tea.Msg {
+				seq := atomic.AddUint64(&noneRequests, 1)
+				if err := setExitNode(ctx, nil); err != nil {
+					return exitNodeSelectionFailedMsg{
+						item:     noneItem,
+						nodeID:   "",
+						seq:      seq,
+						requests: &noneRequests,
+						err:      err,
+					}
+				}
+				return updateState()
+			}
+			exitNodeItems[0] = noneItem
+			entries[""] = noneItem
 			exitNodeItems[1] = &ui.DividerSubmenuItem{}
 			for i, exitNode := range m.state.ExitNodes {
 				// Offset for the "None" item and the divider.
@@ -325,15 +373,18 @@ func (m *model) updateMenus() {
 					pingLabel = fmt.Sprintf("%dms", int(math.Round(m.pings[exitNode.ID].LatencySeconds*1000)))
 				}
 
-				exitNodeItems[i] = buildExitNodeItem(
+				item := buildExitNodeItem(
 					exitNode,
 					pingLabel,
 					m.state.CurrentExitNode != nil && exitNode.ID == *m.state.CurrentExitNode,
 				)
+				exitNodeItems[i] = item
+				entries[string(exitNode.ID)] = item
 			}
 
 			m.exitNodes.AdditionalLabel = m.state.CurrentExitNodeName
 			m.exitNodes.Submenu.SetItems(exitNodeItems)
+			m.exitNodeItems = entries
 		}
 
 		// Update the network devices submenu.

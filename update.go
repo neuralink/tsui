@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -34,6 +35,17 @@ type latestVersionMsg string
 // Message representing some transient error.
 type errorMsg error
 
+// Message reporting that an exit-node selection failed. It carries the request it belongs to -
+// the entry, the peer, and which activation of that entry - so Update can tell a current failure
+// from one whose selection the operator has already moved on from.
+type exitNodeSelectionFailedMsg struct {
+	item     *ui.ToggleableSubmenuItem
+	nodeID   string
+	seq      uint64
+	requests *uint64
+	err      error
+}
+
 // Messaging containing a success message to temporarily display.
 type successMsg string
 
@@ -47,8 +59,11 @@ type statusExpiredMsg int
 
 // Command that retrieves a new Tailscale state and triggers a stateMsg.
 // This will be run in a goroutine by the bubbletea runtime.
+// Tests replace getState to drive the model without a running tailscaled.
+var getState = libts.GetState
+
 func updateState() tea.Msg {
-	state, err := libts.GetState(ctx)
+	state, err := getState(ctx)
 	if err != nil {
 		return errorMsg(err)
 	}
@@ -219,7 +234,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.latestVersion = string(msg)
 
 	// Display status bar notices.
-	case errorMsg, successMsg, tipMsg:
+	case errorMsg, successMsg, tipMsg, exitNodeSelectionFailedMsg:
 		var lifetime time.Duration
 
 		switch msg := msg.(type) {
@@ -227,6 +242,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusType = statusTypeError
 			m.statusText = msg.Error()
 			lifetime = errorLifetime
+		case exitNodeSelectionFailedMsg:
+			m.statusType = statusTypeError
+			m.statusText = msg.err.Error()
+			lifetime = errorLifetime
+			// The item marked itself active before its command ran and the daemon did not apply the
+			// change. Only the request the operator is still waiting on may move a marker: the
+			// failure has to be the latest activation of its entry, and that entry has to be the
+			// one currently selected. Anything else is stale - the entry was replaced by a menu
+			// rebuild, or the operator activated it again, or selected a different peer - and must
+			// leave the menu alone.
+			latest := msg.requests != nil && atomic.LoadUint64(msg.requests) == msg.seq
+			if latest && m.activeExitNodeItem() == msg.item {
+				msg.item.IsActive = false
+				if current := m.exitNodeItems[m.currentExitNodeID()]; current != nil {
+					current.IsActive = true
+				}
+			}
 		case successMsg:
 			m.statusType = statusTypeSuccess
 			m.statusText = string(msg)
