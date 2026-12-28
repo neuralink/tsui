@@ -5,8 +5,36 @@ import (
 	"testing"
 	"time"
 
+	"github.com/neuralinkcorp/tsui/ui"
+	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
 )
+
+func TestNetworkDevicesWithoutOwnerName(t *testing.T) {
+	m := model{
+		deviceInfo:     &ui.AppmenuItem{},
+		exitNodes:      &ui.AppmenuItem{},
+		networkDevices: &ui.AppmenuItem{},
+		settings:       &ui.AppmenuItem{},
+	}
+	m.state.BackendState = ipn.Running
+	m.state.Self = &ipnstate.PeerStatus{}
+	m.state.Prefs = ipn.NewPrefs()
+	m.state.OwnedNodeKeys = []string{"", "Alice"}
+	m.state.OwnedNodes = map[string][]*ipnstate.PeerStatus{
+		"":      {{DNSName: "laptop.example.ts.net."}},
+		"Alice": {{DNSName: "desktop.example.ts.net."}},
+	}
+
+	m.updateMenus()
+
+	rendered := m.networkDevices.Submenu.Render(false, 20, 45)
+	for _, label := range []string{"<none>", "laptop", "Alice", "desktop"} {
+		if strings.Count(rendered, label) != 1 {
+			t.Errorf("expected %q once in Network Devices:\n%s", label, rendered)
+		}
+	}
+}
 
 func TestMachineDetailsSubmenuExpiredKey(t *testing.T) {
 	keyExpiry := time.Now().Add(-72 * time.Hour)
