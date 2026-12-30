@@ -348,14 +348,15 @@ func (m *model) updateMenus() {
 				buildNetworkDevicesSubmenuSection("Tagged Devices", m.state.TaggedNodes)...)
 
 			for _, key := range m.state.OwnedNodeKeys {
-				if key == "" {
-					key = "<none>"
+				title := key
+				if title == "" {
+					title = "<none>"
 				}
 
 				networkNodes = append(networkNodes,
 					&ui.SpacerSubmenuItem{})
 				networkNodes = append(networkNodes,
-					buildNetworkDevicesSubmenuSection(key, m.state.OwnedNodes[key])...)
+					buildNetworkDevicesSubmenuSection(title, m.state.OwnedNodes[key])...)
 			}
 
 			lenSum := len(m.state.MyNodes) + len(m.state.TaggedNodes)
