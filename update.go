@@ -34,6 +34,11 @@ type latestVersionMsg string
 // Message representing some transient error.
 type errorMsg error
 
+// Message representing a failure to fetch the Tailscale state. Handling an errorMsg fetches the
+// state again, so using one here would poll an unreachable daemon in a tight loop. This is a struct
+// because errorMsg is an interface, and a type switch would match any other error type against it.
+type stateErrorMsg struct{ err error }
+
 // Messaging containing a success message to temporarily display.
 type successMsg string
 
@@ -50,7 +55,7 @@ type statusExpiredMsg int
 func updateState() tea.Msg {
 	state, err := libts.GetState(ctx)
 	if err != nil {
-		return errorMsg(err)
+		return stateErrorMsg{err}
 	}
 	return stateMsg(state)
 }
@@ -219,13 +224,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.latestVersion = string(msg)
 
 	// Display status bar notices.
-	case errorMsg, successMsg, tipMsg:
+	case errorMsg, stateErrorMsg, successMsg, tipMsg:
 		var lifetime time.Duration
 
 		switch msg := msg.(type) {
 		case errorMsg:
 			m.statusType = statusTypeError
 			m.statusText = msg.Error()
+			lifetime = errorLifetime
+		case stateErrorMsg:
+			m.statusType = statusTypeError
+			m.statusText = msg.err.Error()
 			lifetime = errorLifetime
 		case successMsg:
 			m.statusType = statusTypeSuccess
@@ -238,14 +247,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		m.statusGen++
-		return m, tea.Batch(
-			// Make sure the state is up-to-date.
-			updateState,
-			// Clear after the relevant interval.
-			tea.Tick(lifetime, func(_ time.Time) tea.Msg {
-				return statusExpiredMsg(m.statusGen)
-			}),
-		)
+		// Clear after the relevant interval.
+		expire := tea.Tick(lifetime, func(_ time.Time) tea.Msg {
+			return statusExpiredMsg(m.statusGen)
+		})
+		if _, ok := msg.(stateErrorMsg); ok {
+			// The next tick will retry.
+			return m, expire
+		}
+		// Make sure the state is up-to-date.
+		return m, tea.Batch(updateState, expire)
 
 	// Clear the status when it expires.
 	case statusExpiredMsg:
