@@ -27,6 +27,10 @@ func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatu
 	} else {
 		for _, peer := range peers {
 			peerName := libts.PeerName(peer)
+			selectionKey := string(peer.ID)
+			if selectionKey == "" && !peer.PublicKey.IsZero() {
+				selectionKey = peer.PublicKey.String()
+			}
 
 			// Normalize the capitalization of the OS, because some are capitalized but some aren't.
 			osName := peer.OS
@@ -40,6 +44,7 @@ func buildNetworkDevicesSubmenuSection(title string, peers []*ipnstate.PeerStatu
 			}
 
 			items = append(items, &ui.LabeledSubmenuItem{
+				SelectionKey:    selectionKey,
 				Label:           peerName,
 				AdditionalLabel: osName,
 				ChildSubmenu:    buildMachineDetailsSubmenu(peer),
@@ -365,7 +370,7 @@ func (m *model) updateMenus() {
 			}
 
 			m.networkDevices.AdditionalLabel = fmt.Sprintf("%d visible", lenSum)
-			m.networkDevices.Submenu.SetItems(networkNodes)
+			m.menu.SetSubmenuItems(m.networkDevices, networkNodes)
 		}
 
 		// Update the settings submenu.

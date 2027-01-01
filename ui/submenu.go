@@ -51,6 +51,8 @@ func (v SubmenuItemVariant) color() lipgloss.Color {
 
 // A menu item with a label.
 type LabeledSubmenuItem struct {
+	// Optional stable identifier for keeping the selection when items move.
+	SelectionKey string
 	// The text to be displayed for this menu item.
 	Label string
 	// An extra label shown on the right side. Will be shown in a muted color.
@@ -585,6 +587,7 @@ func (submenu *Submenu) CursorUp() {
 // Reset the cursor to the first selectable item.
 func (submenu *Submenu) ResetCursor() {
 	submenu.childOpen = false
+	submenu.cursor = 0
 	for i, item := range submenu.items {
 		if item.isSelectable() {
 			submenu.cursor = i
@@ -593,15 +596,40 @@ func (submenu *Submenu) ResetCursor() {
 	}
 }
 
+// Follow keyed items across reordering. Other menus keep their row as before.
+func (submenu *Submenu) cursorFor(items []SubmenuItem) int {
+	if submenu.cursor < 0 || submenu.cursor >= len(submenu.items) {
+		return 0
+	}
+	selected, ok := submenu.items[submenu.cursor].(*LabeledSubmenuItem)
+	if !ok || selected.SelectionKey == "" {
+		return submenu.cursor
+	}
+	return slices.IndexFunc(items, func(item SubmenuItem) bool {
+		next, ok := item.(*LabeledSubmenuItem)
+		return ok && next.SelectionKey == selected.SelectionKey
+	})
+}
+
 // Set the items list and ensure the cursor is within bounds and on a selectable item.
 func (submenu *Submenu) SetItems(items []SubmenuItem) {
+	submenu.replaceItems(items)
+}
+
+// Return false if the selected keyed item disappeared.
+func (submenu *Submenu) replaceItems(items []SubmenuItem) bool {
 	childOpen := submenu.childOpen
 	childCursor := 0
 	if child := submenu.selectedChildSubmenu(); child != nil {
 		childCursor = child.cursor
 	}
 
+	submenu.cursor = submenu.cursorFor(items)
 	submenu.items = items
+	if submenu.cursor < 0 {
+		submenu.ResetCursor()
+		return false
+	}
 	submenu.fixCursor()
 	submenu.childOpen = childOpen && submenu.selectedChildSubmenu() != nil
 	if submenu.childOpen {
@@ -609,6 +637,7 @@ func (submenu *Submenu) SetItems(items []SubmenuItem) {
 		child.cursor = childCursor
 		child.fixCursor()
 	}
+	return true
 }
 
 func (submenu *Submenu) OpenChildSubmenu() bool {
