@@ -128,6 +128,19 @@ func (appmenu *Appmenu) SetItems(items []*AppmenuItem) {
 	appmenu.clampCursor()
 }
 
+// Keep the selection only while the user is browsing this submenu.
+func (appmenu *Appmenu) SetSubmenuItems(item *AppmenuItem, items []SubmenuItem) {
+	if !appmenu.isOpen || appmenu.items[appmenu.cursor] != item {
+		item.Submenu.items = items
+		item.Submenu.ResetCursor()
+		return
+	}
+	if !item.Submenu.replaceItems(items) {
+		// Enter should reopen the menu, not activate the item that took its place.
+		appmenu.CloseSubmenu()
+	}
+}
+
 // Ensure the cursor is within bounds.
 func (appmenu *Appmenu) clampCursor() {
 	if len(appmenu.items) == 0 {
