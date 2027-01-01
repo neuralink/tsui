@@ -51,7 +51,16 @@ func PingPeer(ctx context.Context, peer *ipnstate.PeerStatus) (*ipnstate.PingRes
 	}
 	// Discovery ping is the most reliable because it doesn't rely on the host accepting ICMP or anything.
 	// This is what `tailscale ping` uses by default.
-	return ts.Ping(ctx, peer.TailscaleIPs[0], tailcfg.PingDisco)
+	result, err := ts.Ping(ctx, peer.TailscaleIPs[0], tailcfg.PingDisco)
+	if err != nil {
+		return nil, err
+	}
+	// The daemon reports some failures, such as an expired peer key, inside of a successful response
+	// with no latency.
+	if result.Err != "" {
+		return nil, errors.New(result.Err)
+	}
+	return result, nil
 }
 
 // Logs you out.
